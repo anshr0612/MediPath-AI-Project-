@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MediPath — Hospital Test Route Optimizer (A* Algorithm)</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="top-header">
+      <div class="brand-group">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect width="36" height="36" rx="10" fill="url(#mpGrad)" />
+            <path d="M18 8V28M8 18H28" stroke="white" stroke-width="3.2" stroke-linecap="round" opacity="0.32"/>
+            <path d="M9 24L15 17L21 20L27 11" stroke="white" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="9" cy="24" r="2.5" fill="white"/>
+            <circle cx="27" cy="11" r="2.8" fill="#5eead4" stroke="white" stroke-width="1.5"/>
+            <defs>
+              <linearGradient id="mpGrad" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#0f766e"/>
+                <stop offset="1" stop-color="#0284c7"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title-row">
+            <h1>MediPath</h1>
+            <span class="algo-badge">A* Algorithm</span>
+            <span id="modeBadge" class="mode-badge mode-normal">Normal Hours</span>
+          </div>
+          <p class="tagline">Fastest route through the hospital, not just the shortest</p>
+        </div>
+      </div>
+
+      <!-- Judge Demo Flow Guide -->
+      <nav class="demo-steps" aria-label="Demo steps">
+        <div class="demo-step" id="demoStep1">
+          <span class="step-num">1</span>
+          <span class="step-label">Pick Tests</span>
+        </div>
+        <span class="step-arrow" aria-hidden="true">→</span>
+        <div class="demo-step" id="demoStep2">
+          <span class="step-num">2</span>
+          <span class="step-label">Find My Best Route</span>
+        </div>
+        <span class="step-arrow" aria-hidden="true">→</span>
+        <div class="demo-step" id="demoStep3">
+          <span class="step-num">3</span>
+          <span class="step-label">Simulate Rush Hour &amp; Re-plan</span>
+        </div>
+      </nav>
+    </header>
+
+    <!-- Global Status / Re-planned Banner -->
+    <div id="statusBanner" class="status-banner hidden" role="status" aria-live="polite"></div>
+
+    <!-- Main 3-Column Workspace -->
+    <main class="main-grid">
+      <!-- Left Panel: Prescription Slip -->
+      <section class="card panel-left" aria-labelledby="slipHeading">
+        <div class="card-header">
+          <div>
+            <span class="panel-step-tag">Step 1</span>
+            <h2 id="slipHeading">Prescription Slip</h2>
+          </div>
+          <span id="selectedCountBadge" class="count-pill">4 selected</span>
+        </div>
+        <p class="panel-subtitle">
+          Select prescribed tests and adjust live department queues. Queues change over time as you walk and wait.
+        </p>
+
+        <div class="slip-quick-actions">
+          <button type="button" id="selectDefaultBtn" class="btn-link">Default 4</button>
+          <span class="dot-sep">•</span>
+          <button type="button" id="clearTestsBtn" class="btn-link">Clear</button>
+        </div>
+
+        <div id="departmentList" class="department-list">
+          <!-- Populated dynamically by app.js -->
+        </div>
+      </section>
+
+      <!-- Center Panel: Animated Hospital Floor Map + Controls -->
+      <section class="card panel-center" aria-labelledby="mapHeading">
+        <div class="card-header map-header">
+          <div>
+            <span class="panel-step-tag">Step 2 &amp; 3</span>
+            <h2 id="mapHeading">Hospital Floor Map <span class="grid-dim">(20 × 14 Grid)</span></h2>
+          </div>
+          <div class="map-legend">
+            <span class="legend-item"><i class="swatch swatch-start"></i>Start</span>
+            <span class="legend-item"><i class="swatch swatch-wall"></i>Wall</span>
+            <span class="legend-item"><i class="swatch swatch-explored"></i>Explored</span>
+            <span class="legend-item"><i class="swatch swatch-path"></i>Best Path</span>
+            <span class="legend-item"><i class="swatch swatch-patient"></i>Patient</span>
+          </div>
+        </div>
+
+        <!-- Primary Action & Simulation Controls -->
+        <div class="controls-bar">
+          <div class="primary-actions">
+            <button type="button" id="findRouteBtn" class="btn btn-primary">
+              <span class="btn-step">2</span>
+              Find My Best Route
+            </button>
+            <button type="button" id="rushHourBtn" class="btn btn-warning">
+              <span class="btn-step">3</span>
+              Simulate Rush Hour
+            </button>
+            <button type="button" id="resetBtn" class="btn btn-secondary">
+              Reset
+            </button>
+          </div>
+
+          <div class="playback-controls">
+            <button type="button" id="playPauseBtn" class="btn btn-outline" disabled>
+              Pause
+            </button>
+            <div class="speed-group" role="group" aria-label="Animation speed">
+              <span class="speed-label">Speed:</span>
+              <button type="button" class="speed-btn" data-speed="slow">Slow</button>
+              <button type="button" class="speed-btn active" data-speed="normal">Normal</button>
+              <button type="button" class="speed-btn" data-speed="fast">Fast</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Animation Telemetry Bar -->
+        <div class="telemetry-bar" id="telemetryBar">
+          <div class="telemetry-item">
+            <span class="telemetry-label">Status</span>
+            <strong id="simStatusText">Ready — Click "Find My Best Route"</strong>
+          </div>
+          <div class="telemetry-item">
+            <span class="telemetry-label">Current Target</span>
+            <strong id="simTargetText">—</strong>
+          </div>
+          <div class="telemetry-item">
+            <span class="telemetry-label">Elapsed Time</span>
+            <strong id="simClockText">0.0 min</strong>
+          </div>
+        </div>
+
+        <!-- Interactive Grid Floor Map -->
+        <div class="map-viewport">
+          <div id="hospitalMap" class="hospital-map" role="img" aria-label="20 by 14 hospital floor map">
+            <!-- Cells and room overlays rendered by app.js -->
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Panel: Best Route Result -->
+      <section class="card panel-right" aria-labelledby="resultHeading">
+        <div class="card-header">
+          <div>
+            <span class="panel-step-tag">Optimized Plan</span>
+            <h2 id="resultHeading">Best Route Result</h2>
+          </div>
+          <span id="replannedPill" class="replanned-pill hidden">Re-planned!</span>
+        </div>
+
+        <!-- Summary KPI Cards -->
+        <div class="kpi-grid">
+          <div class="kpi-card kpi-primary">
+            <span class="kpi-label">Total Time</span>
+            <strong id="kpiTotalTime" class="kpi-value">—</strong>
+            <span id="kpiBreakdown" class="kpi-sub">Walk + Queue Wait</span>
+          </div>
+          <div class="kpi-card kpi-savings">
+            <span class="kpi-label">Time Saved vs Slip Order</span>
+            <strong id="kpiTimeSaved" class="kpi-value">—</strong>
+            <span id="kpiSlipTime" class="kpi-sub">Slip order: —</span>
+          </div>
+        </div>
+
+        <!-- Optimal Order Chips -->
+        <div class="order-box">
+          <div class="order-box-header">
+            <h3>Optimal Test Order</h3>
+            <span id="permsEvaluatedText" class="muted-meta"></span>
+          </div>
+          <div id="optimalOrderChips" class="order-chips">
+            <span class="placeholder-note">Run "Find My Best Route" to compute optimal sequence.</span>
+          </div>
+          <div id="previousOrderCompare" class="prev-order-note hidden"></div>
+        </div>
+
+        <!-- Step-by-Step Itinerary -->
+        <div class="steps-box">
+          <h3>Step-by-Step Plan</h3>
+          <ol id="routeStepsList" class="route-steps-list">
+            <li class="empty-state">Select your tests and click <strong>Find My Best Route</strong> to see arrival times, queue waits, and walking steps.</li>
+          </ol>
+        </div>
+
+        <!-- Algorithm Comparison Table -->
+        <div class="comparison-box">
+          <div class="comparison-header">
+            <h3>Algorithm Comparison</h3>
+            <span class="muted-meta">Same 20×14 grid</span>
+          </div>
+          <div class="table-wrap">
+            <table class="comp-table">
+              <thead>
+                <tr>
+                  <th>Algorithm</th>
+                  <th>Nodes Explored</th>
+                  <th>Path Cost</th>
+                  <th>Total Time</th>
+                </tr>
+              </thead>
+              <tbody id="comparisonTableBody">
+                <tr>
+                  <td><strong>A* (MediPath)</strong></td>
+                  <td>—</td>
+                  <td>—</td>
+                  <td>—</td>
+                </tr>
+                <tr>
+                  <td>Dijkstra</td>
+                  <td>—</td>
+                  <td>—</td>
+                  <td>—</td>
+                </tr>
+                <tr>
+                  <td>BFS</td>
+                  <td>—</td>
+                  <td>—</td>
+                  <td>—</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Section: How A* Works -->
+    <section class="card bottom-section" aria-labelledby="howTitle">
+      <div class="how-grid">
+        <div class="how-card">
+          <h2 id="howTitle">How A* Works in MediPath</h2>
+          <div class="formula-box">
+            <code>f(n) = g(n) + h(n)</code>
+          </div>
+          <ul class="how-list">
+            <li>
+              <strong><code>g(n)</code> — Time already spent:</strong> Actual walking time from the entrance and current department along corridors (around walls) plus the live queue waiting time at each department upon arrival.
+            </li>
+            <li>
+              <strong><code>h(n)</code> — Manhattan distance heuristic:</strong> Estimated minimum remaining walking time <code>(|Δx| + |Δy|) × 0.5 min</code> toward the target room. Because it never overestimates, A* guarantees the shortest walkable path while exploring far fewer grid cells than Dijkstra or BFS.
+            </li>
+            <li>
+              <strong>Permutation Optimization:</strong> For all selected tests, MediPath evaluates every possible test ordering (<code>k!</code> permutations), computes real A* corridor paths between consecutive stops, and tracks arrival-time queue trends (rising ▲ or falling ▼) to minimize total hospital visit time.
+            </li>
+          </ul>
+        </div>
+
+        <div class="how-card why-not-card">
+          <div class="why-badge">Key Insight</div>
+          <h3>Why not Google Maps?</h3>
+          <p>
+            <strong>Google Maps gives the shortest route; MediPath gives the fastest route including queue waiting time.</strong>
+          </p>
+          <p>
+            A shortest-distance walk can lead you straight into a surging 40-minute X-Ray queue. Because MediPath models both indoor walking paths and time-dependent queue waiting times at arrival, it smartly re-orders your stops — visiting surging queues early or letting draining queues clear while you finish faster tests first.
+          </p>
+          <div class="mini-contrast">
+            <div class="contrast-item">
+              <span class="contrast-title">Shortest Path Only</span>
+              <span class="contrast-desc">Minimizes distance (meters), ignores queue delays</span>
+            </div>
+            <div class="contrast-item contrast-highlight">
+              <span class="contrast-title">MediPath (A* + Queues)</span>
+              <span class="contrast-desc">Minimizes total visit time = walking + live queue wait</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
